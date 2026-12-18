@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';
-import {readFileSync,existsSync} from 'node:fs';
+import {readFileSync,existsSync,readdirSync} from 'node:fs';
 import {resolve,extname,sep} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {onRequest} from './functions/api/[[path]].js';
@@ -8,7 +8,7 @@ const port=Number(process.env.PORT||8788);
 const secret=process.env.ADMIN_PASSWORD;
 if(!demo&&!secret){console.error('Set ADMIN_PASSWORD (at least 16 characters) before starting live local mode, or run npm run demo.');process.exit(1)}
 const db=new DatabaseSync(demo?':memory:':(process.env.DB_FILE||'darling-local.sqlite'));
-db.exec(readFileSync('migrations/0001_initial.sql','utf8'));
+for(const f of readdirSync('migrations').filter(x=>x.endsWith('.sql')).sort())db.exec(readFileSync('migrations/'+f,'utf8'));
 export function adapter(db){return {prepare(sql){let bindings=[];return {bind(...args){bindings=args;return this},async all(){return {results:db.prepare(sql).all(...bindings)}},async first(){return db.prepare(sql).get(...bindings)||null},async run(){return {meta:db.prepare(sql).run(...bindings)}}}}}}
 const env={DB:adapter(db),ADMIN_PASSWORD:secret};
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json'};

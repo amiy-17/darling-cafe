@@ -8,7 +8,7 @@ A premium café website and management system, inspired by Amiy Singh’s origin
 - Persistent order bag, pickup checkout, private reference and order tracking
 - Online table requests with date, time, guest count and occasion; status tracking
 - Customer contact requests
-- Password-protected staff portal: overview, orders, reservations, menu management (price, availability and specials), customer messages
+- Password-protected staff portal: overview, orders, reservations, menu management (new products, categories, product photos, prices, availability and specials), customer messages
 - Live Cloudflare D1 persistence, plus a browser-local portfolio demo and Node SQLite development server
 - Server-side validation and price calculations; public tracking returns no contact details
 
@@ -44,7 +44,7 @@ Create a **new** GitHub repository (suggested name `darling-cafe`), so the older
 
 1. In Cloudflare, open **Workers & Pages**, create a Pages project, and connect the GitHub repository.
 2. Choose the `main` production branch. Framework preset: None. Leave the build command blank; output directory: `public`.
-3. Create a Cloudflare **D1** database named `darling-cafe`. Run all the SQL in `migrations/0001_initial.sql` using its D1 console or Wrangler.
+3. Create a Cloudflare **D1** database named `darling-cafe`. Run the SQL migrations in `migrations/` in filename order using its D1 console or the Cloudflare CLI.
 4. In the Pages project's production **Settings → Bindings**, add a D1 database binding with variable name exactly `DB`, selecting the new D1 database.
 5. In **Settings → Variables and Secrets**, add an encrypted secret named `ADMIN_PASSWORD`. Use a unique randomly generated password of at least 16 characters, and store it privately in your password manager.
 6. Redeploy and verify `/api/health` returns `{"ready":true}`. Test the menu, place a fictional order, request a fictional reservation, and update their statuses in the Staff portal. Test access in a separate browser.
@@ -53,6 +53,7 @@ To run your schema through the Cloudflare CLI after authentication:
 
 ```sh
 npx wrangler d1 execute darling-cafe-db --remote --file=migrations/0001_initial.sql
+npx wrangler d1 execute darling-cafe-db --remote --file=migrations/0002_custom_products.sql
 ```
 
 Official Cloudflare documentation:
@@ -65,6 +66,10 @@ The source repo may be public while secrets and the D1 database remain private. 
 ## Optional GitHub Pages demo
 
 GitHub Pages hosts static files only; it cannot run Pages Functions or D1. If you want a second portfolio preview, publish the contents of the `public/` directory with a GitHub Pages workflow. The website detects that the API is unavailable and clearly indicates browser-local demo mode. Use Cloudflare as the full-stack live website.
+
+## Catalogue management
+
+Open Staff portal → Menu management → Add product. Enter a name, category (existing or new), description, INR price, optional image, vegetarian flag, available flag and featured flag. The new product is persisted in D1 and appears on the customer menu. To mark any product sold out, uncheck Available and save; check Available again to restock it. Existing products and historical orders are preserved. New product photos are resized in the browser and publicly served from a dedicated image endpoint.
 
 ## Scope and production checklist
 

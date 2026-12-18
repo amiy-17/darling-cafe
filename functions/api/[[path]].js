@@ -1,4 +1,4 @@
-import {menu, times, purposes, orderStatuses, reservationStatuses} from '../../public/data.js';
+import {menu, categories, times, purposes, orderStatuses, reservationStatuses} from '../../public/data.js';
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 class ApiError extends Error{constructor(message,status=400){super(message);this.status=status}}
@@ -11,16 +11,17 @@ function today(d=new Date()){return new Intl.DateTimeFormat('en-CA',{year:'numer
 function validDate(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v||v<today()||v>today(new Date(Date.now()+60*864e5)))err('Select a valid date within the next 60 days.');return v}
 function bodyName(b){return str(b.name,'name',80)}
 function bodyNotes(b){return str(b.notes,'notes',500,false)}
-async function body(request){
+async function body(request,limit=16000){
  if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))err('Expected JSON.',415);
- if(Number(request.headers.get('content-length'))>16000)err('Request is too large.',413);
- const t=await request.text();if(t.length>16000)err('Request is too large.',413);
+ if(Number(request.headers.get('content-length'))>limit)err('Request is too large.',413);
+ const t=await request.text();if(t.length>limit)err('Request is too large.',413);
  let obj;try{obj=JSON.parse(t)}catch{err('Invalid JSON.')};if(!obj||typeof obj!=='object'||Array.isArray(obj))err('Invalid request.');return obj;
 }
 async function getMenu(db){
- const result=await db.prepare('SELECT id,price,available,featured FROM menu_overrides').all();
+ const [result,custom]=await Promise.all([db.prepare('SELECT id,price,available,featured FROM menu_overrides').all(),db.prepare('SELECT id,name,category,description,price,plant,featured,available,photo_base64 IS NOT NULL AS has_photo FROM custom_products ORDER BY created_at DESC').all()]);
  const map=new Map(result.results.map(x=>[x.id,x]));
- return menu.map(x=>{const o=map.get(x.id);return o?{...x,price:o.price,available:!!o.available,featured:!!o.featured}:x});
+ const dynamic=custom.results.map(x=>({id:x.id,name:x.name,category:x.category,description:x.description,price:x.price,plant:!!x.plant,featured:!!x.featured,available:!!x.available,hasPhoto:!!x.has_photo,custom:true,image:null}));
+ return [...menu,...dynamic].map(x=>{const o=map.get(x.id);return o?{...x,price:o.price,available:!!o.available,featured:!!o.featured}:x});
 }
 async function checkAdmin(request,env){
  if(typeof env.ADMIN_PASSWORD!=='string'||env.ADMIN_PASSWORD.length<16)err('Staff access is not configured.',503);
@@ -39,10 +40,17 @@ export async function onRequest({request,env}){
   if(method!=='GET')sameOrigin(request);
   if(path==='health'&&method==='GET'){
    if(!db)return json({ready:false,error:'Database binding is missing.'},503);
-   try{await db.prepare('SELECT id FROM menu_overrides LIMIT 1').all();return json({ready:true})}catch{return json({ready:false,error:'Database schema is not set up.'},503)}
+   try{await db.prepare('SELECT id FROM menu_overrides LIMIT 1').all();await db.prepare('SELECT id FROM custom_products LIMIT 1').all();return json({ready:true})}catch{return json({ready:false,error:'Database schema is not set up.'},503)}
   }
   if(!db)err('Database is not configured.',503);
   if(path==='menu'&&method==='GET')return json(await getMenu(db));
+  if(path.startsWith('product-image/')&&method==='GET'){
+   const id=path.slice('product-image/'.length);if(!/^product-[0-9a-f]{18}$/.test(id))err('Image not found.',404);
+   const row=await db.prepare('SELECT photo_base64 FROM custom_products WHERE id=?').bind(id).first();
+   if(!row?.photo_base64)err('Image not found.',404);
+   const bytes=Uint8Array.from(atob(row.photo_base64),c=>c.charCodeAt(0));
+   return new Response(bytes,{headers:{'content-type':'image/webp','cache-control':'public, max-age=3600','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+  }
   if(path==='order'&&method==='POST'){
    const b=await body(request),name=bodyName(b),tel=phone(b.phone),notes=bodyNotes(b);
    if(!Array.isArray(b.items)||!b.items.length||b.items.length>30)err('Add at least one available menu item.');
@@ -87,8 +95,28 @@ export async function onRequest({request,env}){
     else err('Invalid status update.');
     const result=await db.prepare(sql).bind(b.status,b.ref).run();if(!result.meta.changes)err('Request not found.',404);return json({ok:true});
    }
+   if(path==='admin/products'&&method==='POST'){
+    const b=await body(request,400000),name=str(b.name,'product name',80),categoryInput=str(b.category,'category',40),description=str(b.description,'description',350);
+    if(categoryInput.toLowerCase()==='all')err('Choose a category name other than All.');
+    const current=await getMenu(db);
+    if(current.length>=500)err('The menu has reached its 500-product limit.',409);
+    if(current.some(x=>x.name.toLocaleLowerCase()===name.toLocaleLowerCase()))err('A product with this name already exists.',409);
+    const category=[...categories,...current.map(x=>x.category)].find(x=>x.toLowerCase()===categoryInput.toLowerCase())||categoryInput;
+    const price=integer(b.price,1,10000,'price');
+    if(typeof b.plant!=='boolean'||typeof b.available!=='boolean'||typeof b.featured!=='boolean')err('Invalid menu settings.');
+    let photo=null;
+    if(b.photo){
+     if(typeof b.photo!=='string'||b.photo.length>360000||!(/^[A-Za-z0-9+/]+={0,2}$/).test(b.photo))err('Upload a smaller, valid product image.');
+     let bytes;try{bytes=atob(b.photo)}catch{err('Invalid image.')}
+     if(bytes.length<16||bytes.slice(0,4)!=='RIFF'||bytes.slice(8,12)!=='WEBP')err('Only processed WebP photos are supported.');
+     photo=b.photo;
+    }
+    const id='product-'+Array.from(crypto.getRandomValues(new Uint8Array(9)),x=>x.toString(16).padStart(2,'0')).join('');
+    await db.prepare('INSERT INTO custom_products(id,name,category,description,price,plant,featured,available,photo_base64) VALUES (?,?,?,?,?,?,?,?,?)').bind(id,name,category,description,price,+b.plant,+b.featured,+b.available,photo).run();
+    return json({id,ok:true},201);
+   }
    if(path==='admin/menu'&&method==='PATCH'){
-    const b=await body(request);if(!menu.some(x=>x.id===b.id))err('Menu item not found.',404);
+    const b=await body(request);if(!menu.some(x=>x.id===b.id)&&!await db.prepare('SELECT id FROM custom_products WHERE id=?').bind(b.id).first())err('Menu item not found.',404);
     const price=integer(b.price,1,10000,'price');if(typeof b.available!=='boolean'||typeof b.featured!=='boolean')err('Invalid menu settings.');
     await db.prepare('INSERT INTO menu_overrides (id,price,available,featured) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET price=excluded.price,available=excluded.available,featured=excluded.featured').bind(b.id,price,+b.available,+b.featured).run();
     return json({ok:true});

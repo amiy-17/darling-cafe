@@ -50,3 +50,32 @@ test('contact messages saved in protected dashboard and cross-origin submissions
  const dashboard=await request('admin/data','GET',undefined,true);
  assert.equal(dashboard.status,200);assert.equal(dashboard.body.orders.length,1);assert.equal(dashboard.body.reservations.length,1);assert.equal(dashboard.body.messages[0].subject,'Demo');
 });
+
+test('staff can create a new product, expose its category and order it; stock control also applies',async()=>{
+ const product={name:'Test Chocolate Cake',category:'Desserts',description:'A fictional test cake.',price:185,plant:true,featured:true,available:true,photo:null};
+ assert.equal((await request('admin/products','POST',product)).status,401);
+ assert.equal((await request('admin/products','POST',{...product,price:0},true)).status,400);
+ const created=await request('admin/products','POST',product,true);assert.equal(created.status,201);
+ const id=created.body.id;assert.match(id,/^product-[a-f0-9]{18}$/);
+ const newItem=(await request('menu')).body.find(x=>x.id===id);
+ assert.equal(newItem.name,product.name);assert.equal(newItem.category,'Desserts');assert.equal(newItem.price,185);assert.equal(newItem.available,true);assert.equal(newItem.custom,true);assert.equal(newItem.hasPhoto,false);
+ assert.equal((await request('admin/products','POST',product,true)).status,409);
+ const order=await request('order','POST',{name:'Fictional Customer',phone:'9999999999',items:[{id,quantity:2}]});
+ assert.equal(order.status,201);assert.equal(order.body.total,370);
+ assert.equal((await request('admin/menu','PATCH',{id,price:199,available:false,featured:false},true)).status,200);
+ assert.equal((await request('menu')).body.find(x=>x.id===id).available,false);
+ assert.equal((await request('order','POST',{name:'Test',phone:'9999999999',items:[{id,quantity:1}]})).status,400);
+ assert.equal((await request('admin/menu','PATCH',{id,price:199,available:true,featured:false},true)).status,200);
+ assert.equal((await request('menu')).body.find(x=>x.id===id).available,true);
+});
+
+test('product photo is uploaded securely and served as separate WebP',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const photo=(await readFile('public/assets/espresso-coffee.webp')).toString('base64');
+ const product={name:'Photo Test',category:'Coffee',description:'A fictional photo test.',price:100,plant:true,featured:false,available:true,photo};
+ assert.equal((await request('admin/products','POST',{...product,photo:'PHN2Zz4='},true)).status,400);
+ const created=await request('admin/products','POST',product,true);assert.equal(created.status,201);
+ const id=created.body.id;const item=(await request('menu')).body.find(x=>x.id===id);
+ assert.equal(item.hasPhoto,true);assert.equal(item.photo_base64,undefined);assert.equal(item.photo,undefined);
+ const image=await fetch(base+'product-image/'+id);assert.equal(image.status,200);assert.equal(image.headers.get('content-type'),'image/webp');assert.deepEqual(Buffer.from(await image.arrayBuffer()).toString('base64'),photo);
+});
