@@ -8,3 +8,8 @@
 @media(max-width:360px){.brand{font-size:21px}.header-actions{gap:4px}.nav-shell{gap:6px}.hero-photo{height:325px}.card-body{padding:9px}.card-body h3{font-size:1rem}.price{font-size:.95rem}.card-tag{font-size:.64rem}.btn{padding-inline:15px}.footer-inner{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
 .bag-icon{width:15px;height:15px;border:1.6px solid currentColor;border-radius:3px;position:relative;display:block;margin-top:4px}.bag-icon:before{content:'';position:absolute;left:3px;top:-6px;width:6px;height:6px;border:1.6px solid currentColor;border-bottom:0;border-radius:5px 5px 0 0}
+
+/* Preserve consistent gutters and show the navigation toggle only on mobile. */
+.container.section{padding-inline:5vw}
+.header .mobile-toggle{display:none}
+@media(max-width:740px){.header .mobile-toggle{display:grid}}
