@@ -9,7 +9,9 @@ const secret=process.env.ADMIN_PASSWORD;
 if(!demo&&!secret){console.error('Set ADMIN_PASSWORD (at least 16 characters) before starting live local mode, or run npm run demo.');process.exit(1)}
 const db=new DatabaseSync(demo?':memory:':(process.env.DB_FILE||'darling-local.sqlite'));
 for(const f of readdirSync('migrations').filter(x=>x.endsWith('.sql')).sort())db.exec(readFileSync('migrations/'+f,'utf8'));
-export function adapter(db){return {prepare(sql){let bindings=[];return {bind(...args){bindings=args;return this},async all(){return {results:db.prepare(sql).all(...bindings)}},async first(){return db.prepare(sql).get(...bindings)||null},async run(){return {meta:db.prepare(sql).run(...bindings)}}}}}}
+export function adapter(db){
+ return {prepare(sql){let bindings=[];return {bind(...args){bindings=args;return this},execute(){return {meta:db.prepare(sql).run(...bindings)}},async all(){return {results:db.prepare(sql).all(...bindings)}},async first(){return db.prepare(sql).get(...bindings)||null},async run(){return this.execute()}}},async batch(statements){db.exec('BEGIN');try{const out=statements.map(s=>s.execute());db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}}
+}
 const env={DB:adapter(db),ADMIN_PASSWORD:secret};
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json'};
 const root=resolve('public');

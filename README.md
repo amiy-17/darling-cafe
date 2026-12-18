@@ -1,4 +1,4 @@
-# Darling’s Cafe 2.0
+# Darling’s Cafe 2.1
 
 A premium café website and management system, inspired by Amiy Singh’s original 2021 Darling’s Cafe project. Built with responsive HTML, CSS, ES modules, Cloudflare Pages Functions and D1.
 
@@ -9,6 +9,13 @@ A premium café website and management system, inspired by Amiy Singh’s origin
 - Online table requests with date, time, guest count and occasion; status tracking
 - Customer contact requests
 - Password-protected staff portal: overview, orders, reservations, menu management (new products, categories, product photos, prices, availability and specials), customer messages
+- Complete product editing, photo replacement/removal, archive and restore (historical orders preserved)
+- Product-level stock tracking, configurable low-stock threshold, atomic stock allocation and cancellation restoration
+- Individual manager, cashier and kitchen accounts with server-side permissions, password hashing and expiring/revocable sessions
+- Twelve selectable dine-in table QR cards and table number on orders
+- Draft bills with discounts and configurable demonstration tax, manual payment recording, immutable paid receipts and print / save as PDF
+- Date-range sales reporting, daily completed sales, products sold and CSV export; separate recorded payment totals
+- Customer registration/sign-in, private order history and checkout prefilling
 - Live Cloudflare D1 persistence, plus a browser-local portfolio demo and Node SQLite development server
 - Server-side validation and price calculations; public tracking returns no contact details
 
@@ -54,6 +61,7 @@ To run your schema through the Cloudflare CLI after authentication:
 ```sh
 npx wrangler d1 execute darling-cafe-db --remote --file=migrations/0001_initial.sql
 npx wrangler d1 execute darling-cafe-db --remote --file=migrations/0002_custom_products.sql
+npx wrangler d1 execute darling-cafe-db --remote --file=migrations/0003_management.sql
 ```
 
 Official Cloudflare documentation:
@@ -71,8 +79,20 @@ GitHub Pages hosts static files only; it cannot run Pages Functions or D1. If yo
 
 Open Staff portal → Menu management → Add product. Enter a name, category (existing or new), description, INR price, optional image, vegetarian flag, available flag and featured flag. The new product is persisted in D1 and appears on the customer menu. To mark any product sold out, uncheck Available and save; check Available again to restock it. Existing products and historical orders are preserved. New product photos are resized in the browser and publicly served from a dedicated image endpoint.
 
+## 2.1 operation
+
+Use the existing owner password, leaving the email field blank. Staff members use their owner-created email and unique password.
+
+- **Menu management:** add, edit, replace/remove photos, price, availability, featured and vegetarian settings; archive/restore without erasing orders.
+- **Inventory:** quantities are sellable portions, not ingredients. Existing products start untracked (blank quantity). Enter actual counted quantity and a low-stock threshold. In-stock orders reserve quantities atomically. Cancelling an unpaid, open order restores reserved stock; completed/cancelled orders are terminal. Stock tracking cannot be disabled while open orders have allocated units. The manual availability switch is independent of quantity.
+- **Staff:** manager manages café operations, cashier handles requests and billing, kitchen receives active orders and can mark accepted orders preparing/ready. Only owner creates/deactivates accounts, changes roles or resets passwords. Changing staff access revokes active sessions.
+- **Table QR:** print the enabled table cards (1–12). Production links use the configured Pages hostname. QR links identify tables, not physical presence; orders still need staff acceptance.
+- **Billing:** open a non-cancelled order, set an optional discount and demo tax rate (0 by default), save draft or manually record cash/UPI/card/other received. Paid bills are immutable. Print or save as PDF. These are portfolio demonstration receipts, **not GST-compliant tax invoices**; no payment provider, refund or accounting system is integrated.
+- **Sales:** choose date range (India local date), see completed order value before discounts/tax, manually recorded payments by payment date, order counts, and best sellers; export daily summary CSV.
+- **Account:** customer can sign up with fictional contact details and a unique demo password; orders submitted while signed in appear in that account. No email verification, password recovery, or loyalty redemption is implemented. Guest checkout remains available.
+
 ## Scope and production checklist
 
-This is an MVP. The checkout is pay-at-pickup, not a real payment gateway; reservations are requests that staff confirm manually. There is no automated allocation or double-booking guarantee, payment processing, email/SMS sending, inventory tracking by ingredient, or individual staff roles. The dashboard displays up to the most recent 1,000 records per request type.
+This is a portfolio MVP, NOT a live café business service. The checkout is pay-at-café and table reservations remain requests that staff must confirm. No online payment processing, ingredient-level inventory, automated double-booking protection, loyalty redemptions, tax-compliance guarantees, or email/SMS sending are provided. Operational dashboard tables display the most recent 1,000 requests per type; sales reporting reads the chosen date range from the database. Session expiration: 8 hours staff and 24 hours customer; customer token is scoped to its browser tab session.
 
-Before accepting real customer information: replace sample menu/prices/hours and verify photos; add a privacy notice and a retention/deletion policy; use Cloudflare Access and individual staff identities in place of the shared MVP password; add rate limiting and anti-spam protection (e.g., Turnstile) to public write endpoints; set up backups and monitor the API; review accessibility and complete live browser and cross-device testing. The local test suite tests API behavior using SQLite and does not replace a deployed Cloudflare smoke test.
+Before accepting real customer information: replace sample menu/prices/hours and verify photos; add a privacy notice and retention/deletion policy; add verified identities, account recovery, stronger account/IP rate limits and bot protection, such as Turnstile; establish staff access and payment/refund policies; validate GST and accounting requirements with a qualified professional; set up backups and monitoring; review accessibility and complete live browser and cross-device testing. The local test suite tests Pages Function behavior using SQLite; it does not replace actual deployed smoke tests.
